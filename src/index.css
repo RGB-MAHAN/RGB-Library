@@ -1,0 +1,248 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Vazirmatn", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Fraunces", "Vazirmatn", Georgia, serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-rgb-r: #FF5C77;
+  --color-rgb-g: #2EE59D;
+  --color-rgb-b: #4DA3FF;
+}
+
+:root {
+  color-scheme: light;
+  --bg: #F6F7FA;
+  --surface: #FFFFFF;
+  --surface-elevated: #EDF0F6;
+  --border: #D9DFE9;
+  --border-subtle: rgba(15, 18, 30, 0.08);
+  --text: #121521;
+  --text-muted: #50566B;
+  --text-subtle: #666D82;
+  --header-bg: rgba(246, 247, 250, 0.88);
+
+  /* Calibrated RGB Studio Palette */
+  --rgb-r: #FF5C77;
+  --rgb-g: #2EE59D;
+  --rgb-b: #4DA3FF;
+
+  /* Mapped semantic accent tokens (Primary = Blue/Red harmonic, Audio/Free = Green, Alert/Highlight = Red) */
+  --accent-amber: #4DA3FF;
+  --accent-amber-ink: #071324;
+  --accent-amber-text: #1357AD;
+  --accent-amber-soft: rgba(77, 163, 255, 0.14);
+
+  --accent-teal: #2EE59D;
+  --accent-teal-ink: #061D13;
+  --accent-teal-text: #0A774C;
+  --accent-teal-soft: rgba(46, 229, 157, 0.15);
+
+  --accent-coral: #FF5C77;
+  --accent-coral-ink: #1D060B;
+  --accent-coral-text: #BE183A;
+  --accent-coral-soft: rgba(255, 92, 119, 0.13);
+
+  --app-font-scale: 1;
+}
+
+.dark {
+  color-scheme: dark;
+  --bg: #0A0B12;
+  --surface: #121420;
+  --surface-elevated: #191C2C;
+  --border: #25293E;
+  --border-subtle: rgba(240, 243, 250, 0.09);
+  --text: #F2F4F8;
+  --text-muted: #A9B1C3;
+  --text-subtle: #8890A4;
+  --header-bg: rgba(10, 11, 18, 0.88);
+
+  --rgb-r: #FF5C77;
+  --rgb-g: #2EE59D;
+  --rgb-b: #4DA3FF;
+
+  --accent-amber: #4DA3FF;
+  --accent-amber-ink: #061121;
+  --accent-amber-text: #74B8FF;
+  --accent-amber-soft: rgba(77, 163, 255, 0.16);
+
+  --accent-teal: #2EE59D;
+  --accent-teal-ink: #051A10;
+  --accent-teal-text: #59EDB3;
+  --accent-teal-soft: rgba(46, 229, 157, 0.15);
+
+  --accent-coral: #FF5C77;
+  --accent-coral-ink: #1E050A;
+  --accent-coral-text: #FF8599;
+  --accent-coral-soft: rgba(255, 92, 119, 0.16);
+}
+
+html {
+  font-size: calc(16px * var(--app-font-scale));
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: var(--bg);
+  color: var(--text);
+  transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1), color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dark body {
+  letter-spacing: 0.008em;
+}
+
+[dir="ltr"] .font-editorial {
+  font-family: var(--font-display);
+}
+
+[dir="rtl"] .font-editorial {
+  font-family: var(--font-sans);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.rgb-hairline {
+  background: linear-gradient(90deg, var(--rgb-r) 0%, var(--rgb-g) 50%, var(--rgb-b) 100%);
+}
+
+.shelf-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.shelf-scroll::-webkit-scrollbar {
+  height: 6px;
+  width: 6px;
+}
+
+.shelf-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.shelf-scroll::-webkit-scrollbar-thumb {
+  background-color: var(--border);
+  border-radius: 999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.reduced-motion *,
+.reduced-motion *::before,
+.reduced-motion *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+@keyframes rgbDriftA {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(6vw, 4vh, 0) scale(1.12);
+  }
+}
+
+@keyframes rgbDriftB {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1.05);
+  }
+  50% {
+    transform: translate3d(-5vw, -3vh, 0) scale(0.94);
+  }
+}
+
+@keyframes rgbDriftC {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(0.96);
+  }
+  50% {
+    transform: translate3d(4vw, -5vh, 0) scale(1.08);
+  }
+}
+
+@keyframes sheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes eqPulse {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.rgb-orb-a {
+  animation: rgbDriftA 22s ease-in-out infinite;
+}
+
+.rgb-orb-b {
+  animation: rgbDriftB 26s ease-in-out infinite;
+}
+
+.rgb-orb-c {
+  animation: rgbDriftC 30s ease-in-out infinite;
+}
+
+.animate-sheet-in {
+  animation: sheetSlideUp 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.eq-bar {
+  transform-origin: center;
+  animation: eqPulse 900ms ease-in-out infinite;
+}
+
+.surface-interactive {
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), border-color 180ms ease, background-color 180ms ease;
+}
+
+.surface-interactive:hover {
+  transform: translate3d(0, -2px, 0);
+}
+
+.surface-interactive:active {
+  transform: translate3d(0, 0, 0) scale(0.99);
+}
+
+:focus-visible {
+  outline: 2px solid var(--rgb-b);
+  outline-offset: 2px;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}

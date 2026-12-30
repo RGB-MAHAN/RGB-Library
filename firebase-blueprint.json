@@ -1,0 +1,232 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account record containing PII (email) and RGB Library preferences. Restricted strictly to document owner or verified admin.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Authenticated user email address.",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User full display name.",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "username": {
+          "type": "string",
+          "description": "Unique lowercase handle.",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]{3,24}$"
+        },
+        "role": {
+          "type": "string",
+          "description": "Account role; client creation strictly restricted to reader.",
+          "enum": ["reader"]
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional HTTPS avatar photo URL (e.g. from Google profile).",
+          "maxLength": 500,
+          "pattern": "^(https://.*)?$"
+        },
+        "avatarPalette": {
+          "type": "string",
+          "description": "Procedural monogram palette key.",
+          "enum": [
+            "indigo_amber",
+            "midnight_teal",
+            "cedar_gold",
+            "plum_coral",
+            "slate_jade",
+            "cobalt_sand",
+            "espresso_ochre",
+            "forest_pearl"
+          ]
+        },
+        "bio": {
+          "type": "string",
+          "description": "Optional short reader bio.",
+          "maxLength": 240
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "description": "Preferred UI language.",
+          "enum": ["fa", "en"]
+        },
+        "dailyGoalMinutes": {
+          "type": "number",
+          "description": "Daily reading/listening target in minutes (5..480)."
+        },
+        "favoriteGenres": {
+          "type": "array",
+          "description": "Up to 8 preferred genre keys."
+        },
+        "authProviders": {
+          "type": "array",
+          "description": "List of linked provider identifiers (e.g. google.com, password)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "username",
+        "role",
+        "avatarPalette",
+        "preferredLanguage",
+        "dailyGoalMinutes",
+        "favoriteGenres",
+        "authProviders",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Non-PII public reader card safe for signed-in display.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 24,
+          "pattern": "^[a-z0-9_]{3,24}$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "pattern": "^(https://.*)?$"
+        },
+        "avatarPalette": {
+          "type": "string",
+          "enum": [
+            "indigo_amber",
+            "midnight_teal",
+            "cedar_gold",
+            "plum_coral",
+            "slate_jade",
+            "cobalt_sand",
+            "espresso_ochre",
+            "forest_pearl"
+          ]
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "username", "displayName", "avatarPalette", "createdAt", "updatedAt"]
+    },
+    "UsernameClaim": {
+      "title": "UsernameClaim",
+      "description": "Atomic uniqueness lock mapping lowercase username document ID to owner UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "createdAt"]
+    },
+    "UserPreferencesSync": {
+      "title": "UserPreferencesSync",
+      "description": "Private synced appearance and accessibility settings per user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "language": {
+          "type": "string",
+          "enum": ["fa", "en"]
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["dark", "light", "system"]
+        },
+        "reducedMotion": {
+          "type": "boolean"
+        },
+        "fontScale": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "language", "theme", "reducedMotion", "fontScale", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile with PII (email). Strictly owner or verified admin."
+    },
+    "/publicProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Public display profile with zero PII. Single-doc get allowed for signed-in users; no list."
+    },
+    "/usernames/{username}": {
+      "schema": { "$ref": "#/entities/UsernameClaim" },
+      "description": "Atomic unique handle lock. Single-doc get allowed for signed-in users; create requires non-existence."
+    },
+    "/userPreferences/{userId}": {
+      "schema": { "$ref": "#/entities/UserPreferencesSync" },
+      "description": "Private synced UI preferences strictly scoped to owner."
+    }
+  }
+}

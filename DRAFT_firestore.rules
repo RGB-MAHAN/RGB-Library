@@ -1,0 +1,322 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Reusable Hardened Primitives ----
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUsername(username) {
+      return username is string
+        && username.size() >= 3
+        && username.size() <= 24
+        && username.matches('^[a-z0-9_]{3,24}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && (
+          request.auth.token.email == 'mahan.rgb.ir@gmail.com'
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    function isValidPalette(val) {
+      return val is string && val in [
+        'indigo_amber',
+        'midnight_teal',
+        'cedar_gold',
+        'plum_coral',
+        'slate_jade',
+        'cobalt_sand',
+        'espresso_ochre',
+        'forest_pearl'
+      ];
+    }
+
+    function isValidOptionalPhotoUrl(data) {
+      return !('photoUrl' in data)
+        || (
+          data.photoUrl is string
+          && data.photoUrl.size() <= 500
+          && data.photoUrl.matches('^(https://.*)?$')
+        );
+    }
+
+    function isValidOptionalBio(data) {
+      return !('bio' in data)
+        || (data.bio is string && data.bio.size() <= 240);
+    }
+
+    function isValidStringArray(arr, maxLen, itemMaxLen, minLen) {
+      return arr is list
+        && arr.size() >= minLen
+        && arr.size() <= maxLen
+        && (
+          arr.size() == 0
+          || (arr[0] is string && arr[0].size() >= 1 && arr[0].size() <= itemMaxLen)
+        );
+    }
+
+    // ---- Entity Validation Blueprints (Synchronized with firebase-blueprint.json) ----
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'username',
+          'role',
+          'avatarPalette',
+          'preferredLanguage',
+          'dailyGoalMinutes',
+          'favoriteGenres',
+          'authProviders',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'username',
+          'role',
+          'photoUrl',
+          'avatarPalette',
+          'bio',
+          'preferredLanguage',
+          'dailyGoalMinutes',
+          'favoriteGenres',
+          'authProviders',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 160
+        && data.email == request.auth.token.email
+        && data.displayName is string
+        && data.displayName.size() >= 2
+        && data.displayName.size() <= 60
+        && isValidUsername(data.username)
+        && data.role == 'reader'
+        && isValidPalette(data.avatarPalette)
+        && isValidOptionalPhotoUrl(data)
+        && isValidOptionalBio(data)
+        && data.preferredLanguage in ['fa', 'en']
+        && data.dailyGoalMinutes is number
+        && data.dailyGoalMinutes >= 5
+        && data.dailyGoalMinutes <= 480
+        && isValidStringArray(data.favoriteGenres, 8, 40, 0)
+        && isValidStringArray(data.authProviders, 4, 40, 1)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'username',
+          'displayName',
+          'avatarPalette',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'username',
+          'displayName',
+          'photoUrl',
+          'avatarPalette',
+          'bio',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidUsername(data.username)
+        && data.displayName is string
+        && data.displayName.size() >= 2
+        && data.displayName.size() <= 60
+        && isValidPalette(data.avatarPalette)
+        && isValidOptionalPhotoUrl(data)
+        && isValidOptionalBio(data)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUsernameClaim(data) {
+      return data.keys().hasAll(['uid', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'createdAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserPreferences(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'language',
+          'theme',
+          'reducedMotion',
+          'fontScale',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'language',
+          'theme',
+          'reducedMotion',
+          'fontScale',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.language in ['fa', 'en']
+        && data.theme in ['dark', 'light', 'system']
+        && data.reducedMotion is bool
+        && data.fontScale is number
+        && data.fontScale >= 1
+        && data.fontScale <= 1.6
+        && data.updatedAt is timestamp;
+    }
+
+    // ---- 1. Private User Profile (Contains PII: email) ----
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isVerifiedAdmin());
+      allow list: if isVerifiedAdmin();
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/usernames/$(incoming().username)).data.uid == request.auth.uid;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().role == existing().role
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'username',
+          'photoUrl',
+          'avatarPalette',
+          'bio',
+          'preferredLanguage',
+          'dailyGoalMinutes',
+          'favoriteGenres',
+          'authProviders',
+          'updatedAt'
+        ])
+        && getAfter(/databases/$(database)/documents/usernames/$(incoming().username)).data.uid == request.auth.uid;
+      allow delete: if isValidId(userId) && (isOwner(userId) || isVerifiedAdmin());
+    }
+
+    // ---- 2. Public Reader Profile (NO PII) ----
+    match /publicProfiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/usernames/$(incoming().username)).data.uid == request.auth.uid;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'username',
+          'displayName',
+          'photoUrl',
+          'avatarPalette',
+          'bio',
+          'updatedAt'
+        ])
+        && getAfter(/databases/$(database)/documents/usernames/$(incoming().username)).data.uid == request.auth.uid;
+      allow delete: if isValidId(userId) && (isOwner(userId) || isVerifiedAdmin());
+    }
+
+    // ---- 3. Atomic Username Uniqueness Registry (NO PII) ----
+    match /usernames/{username} {
+      allow get: if isSignedIn() && isValidUsername(username);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidUsername(username)
+        && isValidUsernameClaim(incoming())
+        && incoming().createdAt == request.time
+        && !exists(/databases/$(database)/documents/usernames/$(username));
+      allow update: if false;
+      allow delete: if isSignedIn()
+        && isValidUsername(username)
+        && existing().uid == request.auth.uid;
+    }
+
+    // ---- 4. Private Synced Preferences ----
+    match /userPreferences/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserPreferences(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserPreferences(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'language',
+          'theme',
+          'reducedMotion',
+          'fontScale',
+          'updatedAt'
+        ]);
+      allow delete: if isOwner(userId) && isValidId(userId);
+    }
+
+    // ---- 5. Admin Lookup (Server/Console managed only) ----
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isVerifiedAdmin());
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+  }
+}
