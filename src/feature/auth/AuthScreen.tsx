@@ -1,4 +1,4 @@
-import type { User as FirebaseUser } from 'firebase/auth';
+import type { User as SupabaseUser } from '@supabase/supabase-js';
 import {
   AlertCircle,
   ArrowLeft,
@@ -6,6 +6,7 @@ import {
   AtSign,
   Check,
   CheckCircle2,
+  ExternalLink,
   Eye,
   EyeOff,
   Loader2,
@@ -38,11 +39,11 @@ import {
   normalizeUsernameInput,
   sendPasswordReset,
   signInWithEmail,
-  signInWithGoogleSmart,
-  signOutFirebase,
+  signInWithGoogleOAuth,
+  signOutSupabase,
   signUpWithEmail,
   type UserProfileRecord,
-} from '../../data/firebase/firebaseAuthService.ts';
+} from '../../data/supabase/supabaseAuthService.ts';
 import { AmbientBackdrop } from '../../core/design/AmbientBackdrop.tsx';
 import { COVER_PALETTES } from '../../core/design/ProceduralCover.tsx';
 import { localizeNumber } from '../../core/i18n/translations.ts';
@@ -50,7 +51,7 @@ import { localizeNumber } from '../../core/i18n/translations.ts';
 export type AuthScreenMode = 'login' | 'signup' | 'complete_google' | 'forgot';
 
 export interface PendingGoogleProfile {
-  firebaseUser: FirebaseUser;
+  authUser: SupabaseUser;
   email: string;
   displayName: string;
   photoUrl: string;
@@ -63,10 +64,11 @@ interface AuthScreenProps {
   prefs: AppPreferences;
   initialMode?: AuthScreenMode;
   pendingProfile?: PendingGoogleProfile | null;
+  initialError?: string | null;
   onToggleLanguage: () => void;
   onToggleTheme: () => void;
   onAuthSuccess: (result: {
-    firebaseUser: FirebaseUser;
+    authUser: SupabaseUser;
     profile: UserProfileRecord;
     passwordLinkWarning?: string;
     isNewSignup: boolean;
@@ -101,7 +103,7 @@ function GoogleLogoMark() {
 
 function PrismBrandMark() {
   return (
-    <div className="relative flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] shadow-lg overflow-hidden">
+    <div className="relative flex h-12 w-12 items-center justify-center overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] shadow-lg">
       <div
         className="absolute inset-0 opacity-25"
         style={{
@@ -110,12 +112,7 @@ function PrismBrandMark() {
         }}
         aria-hidden="true"
       />
-      <svg
-        viewBox="0 0 28 28"
-        className="relative h-7 w-7"
-        fill="none"
-        aria-hidden="true"
-      >
+      <svg viewBox="0 0 28 28" className="relative h-7 w-7" fill="none" aria-hidden="true">
         <path
           d="M14 3.5L24.5 22H3.5L14 3.5Z"
           stroke="url(#rgbPrismGrad)"
@@ -201,6 +198,7 @@ export function AuthScreen({
   prefs,
   initialMode = 'login',
   pendingProfile = null,
+  initialError = null,
   onToggleLanguage,
   onToggleTheme,
   onAuthSuccess,
@@ -232,11 +230,12 @@ export function AuthScreen({
   const [capsLockOn, setCapsLockOn] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(initialError);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const [googleExternalUrl, setGoogleExternalUrl] = useState<string | null>(null);
   const [resetSent, setResetSent] = useState(false);
 
-  // Live username check (real Firestore check when signed in during Google completion, format check otherwise)
+  // Real live username uniqueness check via Supabase RPC is_username_available
   const [usernameStatus, setUsernameStatus] = useState<
     'idle' | 'checking' | 'available' | 'taken' | 'invalid'
   >('idle');
@@ -254,6 +253,12 @@ export function AuthScreen({
       setInfoMsg(null);
     }
   }, [pendingProfile]);
+
+  useEffect(() => {
+    if (initialError) {
+      setErrorMsg(initialError);
+    }
+  }, [initialError]);
 
   useEffect(() => {
     if (mode !== 'signup' && mode !== 'complete_google') return;
@@ -277,13 +282,6 @@ export function AuthScreen({
       return;
     }
 
-    if (mode === 'signup') {
-      setUsernameStatus('available');
-      setUsernameHint(isFa ? 'فرمت نام کاربری معتبر است' : 'Valid username format');
-      return;
-    }
-
-    // Complete Google mode: user IS authenticated -> live Firestore uniqueness lookup!
     setUsernameStatus('checking');
     setUsernameHint(isFa ? 'در حال بررسی آزاد بودن...' : 'Checking availability...');
     if (checkTimerRef.current) window.clearTimeout(checkTimerRef.current);
@@ -306,7 +304,7 @@ export function AuthScreen({
         setUsernameStatus('idle');
         setUsernameHint('');
       }
-    }, 420);
+    }, 380);
 
     return () => {
       if (checkTimerRef.current) window.clearTimeout(checkTimerRef.current);
@@ -343,33 +341,16 @@ export function AuthScreen({
   const handleGoogleSignIn = async () => {
     setErrorMsg(null);
     setInfoMsg(null);
+    setGoogleExternalUrl(null);
     setIsGoogleLoading(true);
     try {
-      const result = await signInWithGoogleSmart();
-      if (result.status === 'signed_in') {
-        onAuthSuccess({
-          firebaseUser: result.firebaseUser,
-          profile: result.profile,
-          isNewSignup: false,
-        });
-      } else {
-        setActivePendingGoogle({
-          firebaseUser: result.firebaseUser,
-          email: result.prefill.email,
-          displayName: result.prefill.displayName,
-          photoUrl: result.prefill.photoUrl,
-          suggestedUsername: result.prefill.suggestedUsername,
-        });
-        setEmail(result.prefill.email);
-        setDisplayName(result.prefill.displayName || '');
-        setUsername(result.prefill.suggestedUsername || '');
-        setPassword('');
-        setConfirmPassword('');
-        setMode('complete_google');
+      const res = await signInWithGoogleOAuth();
+      if (res.requiresNewTab && res.oauthUrl) {
+        setGoogleExternalUrl(res.oauthUrl);
+        setIsGoogleLoading(false);
       }
     } catch (err) {
       setErrorMsg(mapAuthErrorToMessage(err, lang));
-    } finally {
       setIsGoogleLoading(false);
     }
   };
@@ -393,13 +374,13 @@ export function AuthScreen({
       const result = await signInWithEmail(email, password);
       if (result.status === 'signed_in') {
         onAuthSuccess({
-          firebaseUser: result.firebaseUser,
+          authUser: result.authUser,
           profile: result.profile,
           isNewSignup: false,
         });
-      } else {
+      } else if (result.status === 'needs_profile') {
         setActivePendingGoogle({
-          firebaseUser: result.firebaseUser,
+          authUser: result.authUser,
           email: result.prefill.email,
           displayName: result.prefill.displayName,
           photoUrl: result.prefill.photoUrl,
@@ -438,6 +419,12 @@ export function AuthScreen({
       );
       return;
     }
+    if (usernameStatus === 'taken') {
+      setErrorMsg(
+        isFa ? 'این نام کاربری قبلاً انتخاب شده است.' : 'That username is already taken.',
+      );
+      return;
+    }
     if (!EMAIL_REGEX.test(email.trim())) {
       setErrorMsg(isFa ? 'لطفاً یک جیمیل/ایمیل معتبر وارد کنید.' : 'Please enter a valid email.');
       return;
@@ -455,7 +442,7 @@ export function AuthScreen({
 
     setIsSubmitting(true);
     try {
-      const fbUser = await signUpWithEmail({
+      const result = await signUpWithEmail({
         email,
         password,
         displayName: trimmedName,
@@ -470,13 +457,21 @@ export function AuthScreen({
           fontScale: prefs.fontScale,
         },
       });
-      const { auth } = await import('../../data/firebase/firebaseClient.ts');
-      if (auth.currentUser) {
+      if (result.status === 'signed_in') {
         onAuthSuccess({
-          firebaseUser: auth.currentUser,
-          profile: fbUser,
+          authUser: result.authUser,
+          profile: result.profile,
           isNewSignup: true,
         });
+      } else if (result.status === 'needs_email_confirmation') {
+        setInfoMsg(
+          isFa
+            ? `حساب شما ساخته شد! لینک تأیید به ایمیل ${result.email} ارسال شده است. پس از کلیک روی لینک تأیید، وارد حساب شوید.`
+            : `Account created! Please check ${result.email} and click the confirmation link, then sign in.`,
+        );
+        setMode('login');
+        setPassword('');
+        setConfirmPassword('');
       }
     } catch (err) {
       setErrorMsg(mapAuthErrorToMessage(err, lang));
@@ -511,7 +506,7 @@ export function AuthScreen({
     if (usernameStatus === 'taken') {
       setErrorMsg(
         isFa
-          ? 'این نام کاربری قبلاً انتخاب شده است. یکی از پیشنهادها یا نام دیگری بزنید.'
+          ? 'این نام کاربری قبلاً انتخاب شده است. یکی از پیشنهادها را بزنید.'
           : 'That username is taken. Please pick another.',
       );
       return;
@@ -532,7 +527,7 @@ export function AuthScreen({
     setIsSubmitting(true);
     try {
       const { profile, passwordLinkWarning } = await completeGoogleProfile({
-        firebaseUser: activePendingGoogle.firebaseUser,
+        authUser: activePendingGoogle.authUser,
         password,
         displayName: trimmedName,
         username: cleanedUser,
@@ -548,7 +543,7 @@ export function AuthScreen({
         lang,
       });
       onAuthSuccess({
-        firebaseUser: activePendingGoogle.firebaseUser,
+        authUser: activePendingGoogle.authUser,
         profile,
         passwordLinkWarning,
         isNewSignup: true,
@@ -580,7 +575,7 @@ export function AuthScreen({
 
   const handleCancelPendingGoogle = async () => {
     try {
-      await signOutFirebase();
+      await signOutSupabase();
     } catch {
       // Ignore
     }
@@ -592,14 +587,14 @@ export function AuthScreen({
   const paletteSpec = COVER_PALETTES[avatarPalette];
 
   return (
-    <div className="relative flex min-h-screen flex-col items-center justify-center bg-[var(--bg)] px-4 py-10 text-[var(--text)] overflow-x-hidden">
+    <div className="relative flex min-h-screen flex-col items-center justify-center overflow-x-hidden bg-[var(--bg)] px-4 py-6 sm:py-10 text-[var(--text)]">
       <AmbientBackdrop isPlaying={false} />
 
-      {/* Floating top utility buttons */}
-      <div className="fixed top-4 inset-x-4 z-20 mx-auto flex max-w-5xl items-center justify-between pt-safe">
-        <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)]/80 px-3 py-1.5 text-xs font-medium text-[var(--text-muted)] backdrop-blur-md">
+      {/* Top utility bar in normal flow so it never overlaps tall forms on mobile */}
+      <div className="relative z-10 mb-4 flex w-full max-w-[460px] items-center justify-between pt-safe">
+        <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)]/85 px-3 py-1.5 text-xs font-semibold text-[var(--text)] backdrop-blur-md">
           <span className="h-2 w-2 rounded-full rgb-hairline" aria-hidden="true" />
-          <span>RGB Library Studio</span>
+          <span>RGB Library</span>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -629,7 +624,6 @@ export function AuthScreen({
         <div className="h-[3px] w-full rgb-hairline" aria-hidden="true" />
 
         <div className="space-y-6 p-6 sm:p-8">
-          {/* Header */}
           <div className="flex flex-col items-center space-y-3 text-center">
             <PrismBrandMark />
             <div className="space-y-1">
@@ -646,12 +640,12 @@ export function AuthScreen({
                     : 'Sign in with your Gmail and password, or continue instantly with Google.')}
                 {mode === 'signup' &&
                   (isFa
-                    ? 'یک‌بار ثبت نام کنید تا کتابخانه، نشانک‌ها و تنظیمات شما همیشه همراهتان باشد.'
-                    : 'Create an account to keep your library, bookmarks, and preferences synced.')}
+                    ? 'یک‌بار ثبت نام کنید تا کتابخانه، نشانک‌ها و تنظیمات شما همیشه همراهتان بماند.'
+                    : 'Create an account to keep your library, bookmarks, and settings synced.')}
                 {mode === 'complete_google' &&
                   (isFa
-                    ? 'حساب گوگل شما تأیید شد! اسم، نام کاربری و رمز ورود خود را ثبت کنید تا عضویت کامل شود.'
-                    : 'Google verified! Pick your name, username, and password to finish signing up.')}
+                    ? 'حساب گوگل شما تأیید شد! اسم، نام کاربری یکتا و رمز ورود خود را ثبت کنید تا عضویت کامل شود.'
+                    : 'Google verified! Pick your name, unique username, and password to complete signup.')}
                 {mode === 'forgot' &&
                   (isFa
                     ? 'ایمیل حساب خود را وارد کنید تا لینک تغییر رمز برایتان ارسال شود.'
@@ -660,7 +654,6 @@ export function AuthScreen({
             </div>
           </div>
 
-          {/* Alerts */}
           {errorMsg && (
             <div
               role="alert"
@@ -674,6 +667,24 @@ export function AuthScreen({
             <div className="flex items-start gap-2.5 rounded-2xl border border-[var(--accent-teal)]/40 bg-[var(--accent-teal-soft)] px-4 py-3 text-xs leading-relaxed text-[var(--accent-teal-text)]">
               <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>{infoMsg}</span>
+            </div>
+          )}
+          {googleExternalUrl && (
+            <div className="space-y-2.5 rounded-2xl border border-[var(--rgb-b)]/40 bg-[var(--accent-amber-soft)] p-4 text-xs leading-relaxed text-[var(--text)]">
+              <p>
+                {isFa
+                  ? 'گوگل اجازهٔ نمایش صفحهٔ ورود داخل کادر پیش‌نمایش را نمی‌دهد (خطای ۴۰۳). روی دکمهٔ زیر بزن تا در یک تب جدید با گوگل وارد شوی:'
+                  : 'Google blocks sign-in inside preview iframes (403). Tap below to open Google Sign-In in a new tab:'}
+              </p>
+              <a
+                href={googleExternalUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-amber)] px-4 text-xs font-bold text-[var(--accent-amber-ink)] transition-all hover:brightness-110"
+              >
+                <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                <span>{isFa ? 'باز کردن ورود گوگل در تب جدید' : 'Open Google Sign-In in new tab'}</span>
+              </a>
             </div>
           )}
 
@@ -759,7 +770,6 @@ export function AuthScreen({
                 <div className="h-px flex-1 bg-[var(--border)]" />
               </div>
 
-              {/* Google Sign-In button */}
               <button
                 type="button"
                 onClick={handleGoogleSignIn}
@@ -774,7 +784,6 @@ export function AuthScreen({
                 <span>{isFa ? 'ورود یا ثبت نام با گوگل' : 'Continue with Google'}</span>
               </button>
 
-              {/* Small Register prompt below + Guest option */}
               <div className="space-y-3 pt-1 text-center">
                 <p className="text-xs text-[var(--text-muted)]">
                   {isFa ? 'قبلاً ثبت نام نکرده‌اید؟ ' : "Don't have an account? "}
@@ -826,7 +835,7 @@ export function AuthScreen({
 
                   <div className="space-y-1">
                     <label htmlFor="auth-signup-username" className="block text-xs font-medium text-[var(--text-muted)]">
-                      {isFa ? 'نام کاربری' : 'Username'}
+                      {isFa ? 'نام کاربری یکتا' : 'Unique username'}
                     </label>
                     <div className="relative">
                       <AtSign className="pointer-events-none absolute top-1/2 start-3 h-4 w-4 -translate-y-1/2 text-[var(--text-subtle)]" />
@@ -839,22 +848,54 @@ export function AuthScreen({
                         value={username}
                         onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/\s/g, '_'))}
                         placeholder="mahan_rgb"
-                        className="min-h-[44px] w-full rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)]/90 ps-9 pe-3 text-sm text-[var(--text)] font-mono focus:border-[var(--rgb-b)] focus:outline-none"
+                        className="min-h-[44px] w-full rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)]/90 ps-9 pe-9 font-mono text-sm text-[var(--text)] focus:border-[var(--rgb-b)] focus:outline-none"
                       />
+                      <div className="pointer-events-none absolute top-1/2 end-3 -translate-y-1/2">
+                        {usernameStatus === 'checking' && (
+                          <Loader2 className="h-4 w-4 animate-spin text-[var(--rgb-b)]" />
+                        )}
+                        {usernameStatus === 'available' && (
+                          <CheckCircle2 className="h-4 w-4 text-[var(--accent-teal-text)]" />
+                        )}
+                        {(usernameStatus === 'taken' || usernameStatus === 'invalid') && (
+                          <AlertCircle className="h-4 w-4 text-[var(--accent-coral-text)]" />
+                        )}
+                      </div>
                     </div>
-                    {usernameHint && (
-                      <p
-                        className={`text-[10px] ${
-                          usernameStatus === 'invalid' || usernameStatus === 'taken'
-                            ? 'text-[var(--accent-coral-text)]'
-                            : 'text-[var(--accent-teal-text)]'
-                        }`}
-                      >
-                        {usernameHint}
-                      </p>
-                    )}
                   </div>
                 </div>
+
+                {(usernameHint || usernameStatus === 'taken') && (
+                  <div className="space-y-1.5">
+                    <p
+                      className={`text-[11px] ${
+                        usernameStatus === 'available'
+                          ? 'text-[var(--accent-teal-text)]'
+                          : usernameStatus === 'taken' || usernameStatus === 'invalid'
+                            ? 'text-[var(--accent-coral-text)]'
+                            : 'text-[var(--text-muted)]'
+                      }`}
+                    >
+                      {usernameHint}
+                    </p>
+                    {usernameStatus === 'taken' && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Sparkles className="h-3.5 w-3.5 text-[var(--rgb-b)]" />
+                        {usernameSuggestions.map((s) => (
+                          <button
+                            key={s}
+                            type="button"
+                            onClick={() => setUsername(s)}
+                            className="rounded-lg border border-[var(--border)] bg-[var(--surface-elevated)] px-2 py-0.5 font-mono text-[11px] text-[var(--text)] hover:border-[var(--rgb-b)]"
+                            dir="ltr"
+                          >
+                            @{s}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 <div className="space-y-1">
                   <label htmlFor="auth-signup-email" className="block text-xs font-medium text-[var(--text-muted)]">
@@ -935,7 +976,6 @@ export function AuthScreen({
                   </div>
                 </div>
 
-                {/* Avatar Palette & Daily Goal */}
                 <div className="grid gap-3 pt-1 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <span className="block text-[11px] font-medium text-[var(--text-muted)]">
@@ -992,7 +1032,7 @@ export function AuthScreen({
 
                 <button
                   type="submit"
-                  disabled={isSubmitting || isGoogleLoading}
+                  disabled={isSubmitting || isGoogleLoading || usernameStatus === 'taken'}
                   className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[var(--accent-teal)] px-5 text-sm font-bold text-[var(--accent-teal-ink)] shadow-lg shadow-[#2EE59D]/15 transition-all hover:brightness-105 active:scale-[0.99] disabled:opacity-60"
                 >
                   {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -1026,13 +1066,12 @@ export function AuthScreen({
           {/* ==== MODE 3: COMPLETE GOOGLE PROFILE ==== */}
           {mode === 'complete_google' && activePendingGoogle && (
             <form onSubmit={handleCompleteGoogleSubmit} className="space-y-4">
-              {/* Verified Google account chip */}
               <div className="flex items-center gap-3 rounded-2xl border border-[var(--accent-teal)]/35 bg-[var(--accent-teal-soft)]/70 p-3">
                 {activePendingGoogle.photoUrl ? (
                   <img
                     src={activePendingGoogle.photoUrl}
                     alt={activePendingGoogle.displayName || 'Google'}
-                    className="h-11 w-11 rounded-full object-cover border border-white/20"
+                    className="h-11 w-11 rounded-full border border-white/20 object-cover"
                     referrerPolicy="no-referrer"
                   />
                 ) : (
@@ -1107,7 +1146,6 @@ export function AuthScreen({
                 </div>
               </div>
 
-              {/* Username live status + smart suggestions */}
               {(usernameHint || usernameStatus === 'taken') && (
                 <div className="space-y-1.5">
                   <p
@@ -1211,7 +1249,7 @@ export function AuthScreen({
                   value={bio}
                   onChange={(e) => setBio(e.target.value)}
                   placeholder={isFa ? 'چه سبک کتاب یا پادکستی دوست دارید؟' : 'What books or podcasts do you enjoy?'}
-                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)]/90 px-3 py-2 text-xs text-[var(--text)] focus:border-[var(--rgb-b)] focus:outline-none resize-none"
+                  className="w-full resize-none rounded-xl border border-[var(--border)] bg-[var(--surface-elevated)]/90 px-3 py-2 text-xs text-[var(--text)] focus:border-[var(--rgb-b)] focus:outline-none"
                 />
               </div>
 
@@ -1352,13 +1390,12 @@ export function AuthScreen({
         </div>
       </div>
 
-      {/* Subtle footer security line */}
-      <div className="relative z-10 mt-6 flex items-center gap-2 text-[11px] text-[var(--text-subtle)]">
-        <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent-teal-text)]" aria-hidden="true" />
+      <div className="relative z-10 mt-5 flex items-center gap-2 text-center text-[11px] text-[var(--text-subtle)]">
+        <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[var(--accent-teal-text)]" aria-hidden="true" />
         <span>
           {isFa
-            ? 'احراز هویت امن با Firebase Auth · رمزهای عبور هرگز در دیتابیس ذخیره نمی‌شوند'
-            : 'Secured by Firebase Auth · Passwords are never stored in Firestore'}
+            ? 'ورود امن RGB Library · رمز عبور شما هرگز در دیتابیس ذخیره نمی‌شود'
+            : 'Secure RGB Library sign-in · Passwords are never stored in tables'}
         </span>
       </div>
     </div>

@@ -1,4 +1,4 @@
-import type { User as FirebaseUser } from 'firebase/auth';
+import type { User as SupabaseUser } from '@supabase/supabase-js';
 import {
   CheckCircle2,
   Edit3,
@@ -27,11 +27,13 @@ import {
   ALLOWED_PALETTES,
   BIO_MAX,
   DISPLAY_NAME_MAX,
+  getAuthUserProviders,
+  isAuthUserEmailVerified,
   mapAuthErrorToMessage,
   resendVerificationEmail,
   updateExistingProfile,
   type UserProfileRecord,
-} from '../../data/firebase/firebaseAuthService.ts';
+} from '../../data/supabase/supabaseAuthService.ts';
 import { localizeNumber, STRINGS } from '../../core/i18n/translations.ts';
 import {
   AvatarMonogram,
@@ -43,7 +45,7 @@ import { COVER_PALETTES, ProceduralCover } from '../../core/design/ProceduralCov
 
 interface ProfileViewProps {
   user: User;
-  firebaseUser: FirebaseUser | null;
+  authUser: SupabaseUser | null;
   profileRecord: UserProfileRecord | null;
   prefs: AppPreferences;
   onUpdatePrefs: (patch: Partial<AppPreferences>) => void;
@@ -63,7 +65,7 @@ const SPECIMEN_COVERS: Array<{ motif: CoverMotif; palette: CoverPaletteKey; fa: 
 
 export function ProfileView({
   user,
-  firebaseUser,
+  authUser,
   profileRecord,
   prefs,
   onUpdatePrefs,
@@ -78,23 +80,25 @@ export function ProfileView({
   const [statePreview, setStatePreview] = useState<'loading' | 'empty' | 'error'>('loading');
   const [resetMessage, setResetMessage] = useState(false);
 
-  // Verification resend state
   const [sendingVerify, setSendingVerify] = useState(false);
   const [verifyFeedback, setVerifyFeedback] = useState<string | null>(null);
 
-  // Inline edit profile state
   const [editing, setEditing] = useState(false);
-  const [editName, setEditName] = useState(profileRecord?.displayName ?? user.displayName[lang]);
+  const [editName, setEditName] = useState(profileRecord?.display_name ?? user.displayName[lang]);
   const [editBio, setEditBio] = useState(profileRecord?.bio ?? '');
-  const [editGoal, setEditGoal] = useState(profileRecord?.dailyGoalMinutes ?? user.dailyGoalMinutes);
+  const [editGoal, setEditGoal] = useState(
+    profileRecord?.daily_goal_minutes ?? user.dailyGoalMinutes,
+  );
   const [editPalette, setEditPalette] = useState<CoverPaletteKey>(
-    profileRecord?.avatarPalette ?? user.avatarPalette,
+    profileRecord?.avatar_palette ?? user.avatarPalette,
   );
   const [savingProfile, setSavingProfile] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [editSuccess, setEditSuccess] = useState(false);
 
-  const isAuthenticated = Boolean(firebaseUser && profileRecord);
+  const isAuthenticated = Boolean(authUser && profileRecord);
+  const emailVerified = isAuthUserEmailVerified(authUser);
+  const providers = getAuthUserProviders(authUser);
 
   const handleReset = () => {
     onResetAll();
@@ -103,10 +107,11 @@ export function ProfileView({
   };
 
   const handleResendVerify = async () => {
+    if (!authUser?.email) return;
     setSendingVerify(true);
     setVerifyFeedback(null);
     try {
-      await resendVerificationEmail();
+      await resendVerificationEmail(authUser.email);
       setVerifyFeedback(
         isFa ? 'ایمیل تأیید ارسال شد؛ صندوق ورودی و Spam را بررسی کنید.' : 'Verification email sent!',
       );
@@ -118,10 +123,10 @@ export function ProfileView({
   };
 
   const handleOpenEdit = () => {
-    setEditName(profileRecord?.displayName ?? user.displayName[lang]);
+    setEditName(profileRecord?.display_name ?? user.displayName[lang]);
     setEditBio(profileRecord?.bio ?? '');
-    setEditGoal(profileRecord?.dailyGoalMinutes ?? user.dailyGoalMinutes);
-    setEditPalette(profileRecord?.avatarPalette ?? user.avatarPalette);
+    setEditGoal(profileRecord?.daily_goal_minutes ?? user.dailyGoalMinutes);
+    setEditPalette(profileRecord?.avatar_palette ?? user.avatarPalette);
     setEditError(null);
     setEditSuccess(false);
     setEditing(true);
@@ -129,19 +134,20 @@ export function ProfileView({
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser || !profileRecord) return;
+    if (!authUser || !profileRecord) return;
     setSavingProfile(true);
     setEditError(null);
     try {
       const updated = await updateExistingProfile({
-        firebaseUser,
+        authUser,
+        currentUsername: profileRecord.username,
         displayName: editName,
         username: profileRecord.username,
         avatarPalette: editPalette,
         bio: editBio,
         preferredLanguage: lang,
         dailyGoalMinutes: editGoal,
-        favoriteGenres: profileRecord.favoriteGenres,
+        favoriteGenres: profileRecord.favorite_genres,
       });
       onProfileUpdated(updated);
       setEditing(false);
@@ -154,31 +160,31 @@ export function ProfileView({
     }
   };
 
-  const initials = (profileRecord?.displayName || user.displayName[lang] || 'G').slice(0, 1);
+  const initials = (profileRecord?.display_name || user.displayName[lang] || 'G').slice(0, 1);
 
   return (
     <div className="space-y-10 pb-10">
       <header className="space-y-5 rounded-3xl border border-[var(--border)] bg-[var(--surface)]/92 p-6 backdrop-blur-md">
         <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-4 min-w-0">
-            {isAuthenticated && profileRecord?.photoUrl ? (
+          <div className="flex min-w-0 items-center gap-4">
+            {isAuthenticated && profileRecord?.photo_url ? (
               <img
-                src={profileRecord.photoUrl}
-                alt={profileRecord.displayName}
-                className="h-14 w-14 shrink-0 rounded-full object-cover border-2 border-[var(--border)]"
+                src={profileRecord.photo_url}
+                alt={profileRecord.display_name}
+                className="h-14 w-14 shrink-0 rounded-full border-2 border-[var(--border)] object-cover"
                 referrerPolicy="no-referrer"
               />
             ) : (
               <AvatarMonogram
                 initials={initials}
-                palette={profileRecord?.avatarPalette ?? user.avatarPalette}
+                palette={profileRecord?.avatar_palette ?? user.avatarPalette}
                 size="lg"
               />
             )}
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="font-editorial text-2xl font-bold text-[var(--text)] truncate">
-                  {profileRecord?.displayName ?? user.displayName[lang]}
+                <h1 className="truncate font-editorial text-2xl font-bold text-[var(--text)]">
+                  {profileRecord?.display_name ?? user.displayName[lang]}
                 </h1>
                 {isAuthenticated && profileRecord?.username && (
                   <span className="font-mono text-xs text-[var(--accent-amber-text)]" dir="ltr">
@@ -186,19 +192,19 @@ export function ProfileView({
                   </span>
                 )}
               </div>
-              <p className="text-xs text-[var(--text-muted)] break-all">
+              <p className="break-all text-xs text-[var(--text-muted)]">
                 {isAuthenticated ? (
                   <>
-                    {firebaseUser?.email}
+                    {authUser?.email}
                     {' · '}
                     <span className="inline-flex items-center gap-1">
-                      {firebaseUser?.emailVerified ? (
-                        <span className="text-[var(--accent-teal-text)] inline-flex items-center gap-1">
+                      {emailVerified ? (
+                        <span className="inline-flex items-center gap-1 text-[var(--accent-teal-text)]">
                           <ShieldCheck className="h-3.5 w-3.5" />
                           {isFa ? 'تأیید شده' : 'Verified'}
                         </span>
                       ) : (
-                        <span className="text-[var(--accent-coral-text)] inline-flex items-center gap-1">
+                        <span className="inline-flex items-center gap-1 text-[var(--accent-coral-text)]">
                           <MailWarning className="h-3.5 w-3.5" />
                           {isFa ? 'نیازمند تأیید ایمیل' : 'Email unverified'}
                         </span>
@@ -208,37 +214,40 @@ export function ProfileView({
                 ) : (
                   <>
                     {t.profile.guestBadge} ·{' '}
-                    <span className="font-mono" dir="ltr">com.rgb-library.app</span>
+                    <span className="font-mono" dir="ltr">Supabase Ready</span>
                   </>
                 )}
               </p>
               {isAuthenticated && profileRecord?.bio && (
-                <p className="text-xs text-[var(--text)]/85 leading-relaxed max-w-xl">
+                <p className="max-w-xl text-xs leading-relaxed text-[var(--text)]/85">
                   {profileRecord.bio}
                 </p>
               )}
-              {isAuthenticated && (
+              {isAuthenticated && providers.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2 pt-1">
-                  {profileRecord?.authProviders.map((prov) => (
+                  {providers.map((prov) => (
                     <span
                       key={prov}
                       className="rounded-md border border-[var(--border)] bg-[var(--surface-elevated)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-muted)]"
                     >
-                      {prov === 'google.com'
+                      {prov === 'google'
                         ? 'Google'
-                        : prov === 'password'
+                        : prov === 'email'
                           ? isFa
                             ? 'ایمیل / رمز عبور'
                             : 'Email / Password'
                           : prov}
                     </span>
                   ))}
+                  <span className="rounded-md border border-[var(--accent-teal)]/30 bg-[var(--accent-teal-soft)] px-2 py-0.5 text-[10px] font-medium text-[var(--accent-teal-text)]">
+                    Supabase
+                  </span>
                 </div>
               )}
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="flex shrink-0 flex-wrap items-center gap-3">
             {isAuthenticated ? (
               <>
                 <button
@@ -271,8 +280,7 @@ export function ProfileView({
           </div>
         </div>
 
-        {/* Email Verification nudge for email/password accounts */}
-        {isAuthenticated && !firebaseUser?.emailVerified && (
+        {isAuthenticated && !emailVerified && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--accent-coral)]/30 bg-[var(--accent-coral-soft)]/60 px-4 py-3 text-xs">
             <span className="text-[var(--text)]">
               {isFa
@@ -283,7 +291,7 @@ export function ProfileView({
               type="button"
               onClick={handleResendVerify}
               disabled={sendingVerify}
-              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--text)] border border-[var(--border)] hover:border-[var(--rgb-b)] disabled:opacity-60"
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-xs font-semibold text-[var(--text)] hover:border-[var(--rgb-b)] disabled:opacity-60"
             >
               {sendingVerify && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               <span>{isFa ? 'ارسال مجدد لینک' : 'Resend email'}</span>
@@ -296,11 +304,10 @@ export function ProfileView({
         {editSuccess && (
           <p className="inline-flex items-center gap-1.5 text-xs text-[var(--accent-teal-text)]">
             <CheckCircle2 className="h-4 w-4" />
-            <span>{isFa ? 'پروفایل با موفقیت در Firebase ذخیره شد.' : 'Profile saved to Firebase.'}</span>
+            <span>{isFa ? 'پروفایل با موفقیت در Supabase ذخیره شد.' : 'Profile saved to Supabase.'}</span>
           </p>
         )}
 
-        {/* Inline Edit Profile Form */}
         {editing && isAuthenticated && (
           <form
             onSubmit={handleSaveProfile}
@@ -360,7 +367,7 @@ export function ProfileView({
                 maxLength={BIO_MAX}
                 value={editBio}
                 onChange={(e) => setEditBio(e.target.value)}
-                className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--text)] resize-none"
+                className="w-full resize-none rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--text)]"
               />
             </div>
             <div className="flex flex-wrap items-center justify-between gap-4">
@@ -373,7 +380,7 @@ export function ProfileView({
                       type="button"
                       onClick={() => setEditPalette(key)}
                       className={`h-6 w-6 rounded-full border-2 ${
-                        editPalette === key ? 'border-white scale-110' : 'border-transparent opacity-75'
+                        editPalette === key ? 'scale-110 border-white' : 'border-transparent opacity-75'
                       }`}
                       style={{ background: `linear-gradient(135deg, ${spec.from}, ${spec.accent})` }}
                       aria-label={key}
@@ -396,20 +403,20 @@ export function ProfileView({
         <div className="flex flex-wrap gap-6 border-t border-[var(--border)] pt-4 text-sm tabular-nums">
           <div>
             <div className="font-bold text-[var(--text)]">
-              {localizeNumber(user.streakDays, lang)}
+              {localizeNumber(profileRecord?.streak_days ?? user.streakDays, lang)}
             </div>
             <div className="text-xs text-[var(--text-muted)]">{t.profile.streak}</div>
           </div>
           <div>
             <div className="font-bold text-[var(--text)]">
-              {localizeNumber(profileRecord?.dailyGoalMinutes ?? user.dailyGoalMinutes, lang)}{' '}
+              {localizeNumber(profileRecord?.daily_goal_minutes ?? user.dailyGoalMinutes, lang)}{' '}
               {t.profile.minutes}
             </div>
             <div className="text-xs text-[var(--text-muted)]">{t.profile.goal}</div>
           </div>
           <div>
             <div className="font-bold text-[var(--text)]">
-              {localizeNumber(user.booksFinishedCount, lang)}
+              {localizeNumber(profileRecord?.books_finished_count ?? user.booksFinishedCount, lang)}
             </div>
             <div className="text-xs text-[var(--text-muted)]">{t.profile.finished}</div>
           </div>
@@ -444,7 +451,7 @@ export function ProfileView({
                   }`}
                 >
                   <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span className="truncate max-w-full">{label}</span>
+                  <span className="max-w-full truncate">{label}</span>
                 </button>
               ))}
             </div>
@@ -481,7 +488,6 @@ export function ProfileView({
           </div>
         </div>
 
-        {/* Accessibility & Data State Lab */}
         <div className="space-y-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
           <h2 className="font-editorial text-lg font-bold text-[var(--text)]">
             {t.profile.a11yTitle}
@@ -492,7 +498,7 @@ export function ProfileView({
               <label htmlFor="font-scale-range" className="font-medium text-[var(--text-muted)]">
                 {t.profile.fontScaleLabel}
               </label>
-              <span className="font-mono font-semibold text-[var(--text)] tabular-nums">
+              <span className="font-mono font-semibold tabular-nums text-[var(--text)]">
                 {localizeNumber(Math.round(prefs.fontScale * 100), lang)}%
               </span>
             </div>
@@ -558,7 +564,6 @@ export function ProfileView({
         </div>
       </section>
 
-      {/* Design System Specimen */}
       <section className="space-y-6 rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-7">
         <h2 className="font-editorial text-xl font-bold text-[var(--text)]">
           {t.profile.designSystemTitle}
@@ -623,7 +628,7 @@ export function ProfileView({
                   key={tab.key}
                   type="button"
                   onClick={() => setStatePreview(tab.key)}
-                  className={`min-h-[36px] rounded-md px-3 text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`min-h-[36px] rounded-md px-3 text-xs font-medium whitespace-nowrap transition-colors ${
                     statePreview === tab.key
                       ? 'bg-[var(--surface)] text-[var(--text)] shadow-sm'
                       : 'text-[var(--text-muted)] hover:text-[var(--text)]'

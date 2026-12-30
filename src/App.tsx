@@ -1,4 +1,4 @@
-import type { User as FirebaseUser } from 'firebase/auth';
+import type { User as SupabaseUser } from '@supabase/supabase-js';
 import { CheckCircle2, LogIn, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { appContainer } from './di/AppContainer.ts';
@@ -6,14 +6,18 @@ import { studioAudioEngine } from './audio/AudioEngine.ts';
 import { MiniPlayer } from './audio/MiniPlayer.tsx';
 import { FullPlayerSheet, type SleepTimerMode } from './audio/FullPlayerSheet.tsx';
 import {
+  extractAndClearOAuthErrorFromUrl,
+  extractAuthUserDisplayName,
+  extractAuthUserPhotoUrl,
   fetchUserProfile,
+  getInitialSession,
   profileToDomainUser,
-  signOutFirebase,
+  signOutSupabase,
   subscribeToAuthState,
   suggestUsernameFromEmailOrName,
   syncUserPreferencesToCloud,
   type UserProfileRecord,
-} from './data/firebase/firebaseAuthService.ts';
+} from './data/supabase/supabaseAuthService.ts';
 import type {
   AppPreferences,
   AudioSeries,
@@ -64,9 +68,9 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(true);
   const [retryToken, setRetryToken] = useState(0);
 
-  // Firebase Auth Readiness Gate state
+  // Supabase Auth Readiness Gate state
   const [authReady, setAuthReady] = useState(false);
-  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [authUser, setAuthUser] = useState<SupabaseUser | null>(null);
   const [profileRecord, setProfileRecord] = useState<UserProfileRecord | null>(null);
   const [pendingGoogleProfile, setPendingGoogleProfile] = useState<PendingGoogleProfile | null>(
     null,
@@ -75,6 +79,7 @@ export default function App() {
   const [authScreenMode, setAuthScreenMode] = useState<AuthScreenMode>('login');
   const [guestBypassed, setGuestBypassed] = useState(false);
   const [authBanner, setAuthBanner] = useState<string | null>(null);
+  const [authInitialError, setAuthInitialError] = useState<string | null>(null);
   const guestBaseUserRef = useRef<User | null>(null);
 
   // Domain state loaded strictly via Repository interfaces inside AppContainer
@@ -236,25 +241,69 @@ export default function App() {
     };
   }, [retryToken]);
 
-  // Subscribe to Firebase Auth state & resolve registered Firestore profile
+  // Step 1: Track Supabase Auth session WITHOUT running DB calls inside onAuthStateChange lock
   useEffect(() => {
     let active = true;
-    const unsubscribe = subscribeToAuthState(async (fbUser) => {
+    const urlError = extractAndClearOAuthErrorFromUrl();
+    if (urlError) {
+      setAuthInitialError(urlError);
+      setAuthScreenOpen(true);
+    }
+
+    void getInitialSession().then((session) => {
       if (!active) return;
-      if (!fbUser) {
-        setFirebaseUser(null);
+      if (session?.user) {
+        setAuthUser(session.user);
+        if (window.location.hash.includes('access_token=')) {
+          window.history.replaceState(
+            {},
+            document.title,
+            window.location.pathname + window.location.search,
+          );
+        }
+      } else {
+        setAuthUser(null);
+        setAuthReady(true);
+      }
+    });
+
+    const unsubscribe = subscribeToAuthState((_event, session) => {
+      if (!active) return;
+      if (session?.user) {
+        setAuthUser(session.user);
+        setAuthInitialError(null);
+        if (window.location.hash.includes('access_token=')) {
+          window.history.replaceState(
+            {},
+            document.title,
+            window.location.pathname + window.location.search,
+          );
+        }
+      } else {
+        setAuthUser(null);
         setProfileRecord(null);
         setPendingGoogleProfile(null);
         if (guestBaseUserRef.current) {
           setUser(guestBaseUserRef.current);
         }
         setAuthReady(true);
-        return;
       }
+    });
 
-      setFirebaseUser(fbUser);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  // Step 2: Safely fetch public.profiles outside the auth state lock whenever authUser changes
+  const authUserId = authUser?.id ?? null;
+  useEffect(() => {
+    if (!authUserId || !authUser) return;
+    let active = true;
+    async function loadProfile() {
       try {
-        const profile = await fetchUserProfile(fbUser.uid);
+        const profile = await fetchUserProfile(authUserId!);
         if (!active) return;
         if (profile) {
           setProfileRecord(profile);
@@ -264,35 +313,35 @@ export default function App() {
             setUser(profileToDomainUser(profile, guestBaseUserRef.current));
           }
         } else {
-          // New Google/email user without a profile yet -> route straight to Complete Registration
+          const fullName = extractAuthUserDisplayName(authUser!);
           setProfileRecord(null);
           setPendingGoogleProfile({
-            firebaseUser: fbUser,
-            email: fbUser.email ?? '',
-            displayName: fbUser.displayName ?? '',
-            photoUrl:
-              fbUser.photoURL && fbUser.photoURL.startsWith('https://')
-                ? fbUser.photoURL
-                : '',
-            suggestedUsername: suggestUsernameFromEmailOrName(
-              fbUser.email ?? '',
-              fbUser.displayName ?? '',
-            ),
+            authUser: authUser!,
+            email: authUser!.email ?? '',
+            displayName: fullName,
+            photoUrl: extractAuthUserPhotoUrl(authUser!),
+            suggestedUsername: suggestUsernameFromEmailOrName(authUser!.email ?? '', fullName),
           });
           setAuthScreenMode('complete_google');
           setAuthScreenOpen(true);
         }
-      } catch {
-        // ErrorBoundary / console logs structured Firestore diagnostics
+      } catch (err) {
+        console.error('Supabase profile check failed:', err);
+        if (active) {
+          setAuthInitialError(
+            err instanceof Error ? err.message : 'Unable to load user profile.',
+          );
+          setAuthScreenOpen(true);
+        }
       } finally {
         if (active) setAuthReady(true);
       }
-    });
+    }
+    void loadProfile();
     return () => {
       active = false;
-      unsubscribe();
     };
-  }, []);
+  }, [authUserId]);
 
   // Re-merge synced profile once guest base domain object finishes loading
   useEffect(() => {
@@ -618,8 +667,8 @@ export default function App() {
       setPrefs((prev) => {
         const next = { ...prev, ...patch };
         appContainer.preferencesStore.savePreferences(next);
-        if (firebaseUser && profileRecord) {
-          void syncUserPreferencesToCloud(firebaseUser.uid, {
+        if (authUser && profileRecord) {
+          void syncUserPreferencesToCloud(authUser.id, {
             language: next.language,
             theme: next.theme,
             reducedMotion: next.reducedMotion,
@@ -631,7 +680,7 @@ export default function App() {
         return next;
       });
     },
-    [firebaseUser, profileRecord],
+    [authUser, profileRecord],
   );
 
   const handleToggleLanguage = useCallback(() => {
@@ -839,12 +888,12 @@ export default function App() {
 
   const handleAuthSuccess = useCallback(
     (result: {
-      firebaseUser: FirebaseUser;
+      authUser: SupabaseUser;
       profile: UserProfileRecord;
       passwordLinkWarning?: string;
       isNewSignup: boolean;
     }) => {
-      setFirebaseUser(result.firebaseUser);
+      setAuthUser(result.authUser);
       setProfileRecord(result.profile);
       setPendingGoogleProfile(null);
       setAuthScreenOpen(false);
@@ -857,8 +906,8 @@ export default function App() {
       } else if (result.isNewSignup) {
         setAuthBanner(
           prefs.language === 'fa'
-            ? `خوش آمدید ${result.profile.displayName}! حساب شما (@${result.profile.username}) با موفقیت ثبت شد.`
-            : `Welcome ${result.profile.displayName}! Your account (@${result.profile.username}) is ready.`,
+            ? `خوش آمدید ${result.profile.display_name}! حساب شما (@${result.profile.username}) در Supabase ثبت شد.`
+            : `Welcome ${result.profile.display_name}! Your account (@${result.profile.username}) is ready on Supabase.`,
         );
         window.setTimeout(() => setAuthBanner(null), 5000);
       }
@@ -874,8 +923,8 @@ export default function App() {
   const handleSignOut = useCallback(async () => {
     studioAudioEngine.pause();
     setIsPlaying(false);
-    await signOutFirebase();
-    setFirebaseUser(null);
+    await signOutSupabase();
+    setAuthUser(null);
     setProfileRecord(null);
     setPendingGoogleProfile(null);
     setGuestBypassed(false);
@@ -896,7 +945,7 @@ export default function App() {
 
   const t = STRINGS[prefs.language];
 
-  // Show sleek loading screen until Firebase auth state resolves
+  // Show sleek loading screen until Supabase auth state resolves
   if (!authReady) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--bg)] text-[var(--text)]">
@@ -906,7 +955,7 @@ export default function App() {
   }
 
   // Flagship Auth Gate (Entry Login / Signup / New Google Profile Completion)
-  if (pendingGoogleProfile || (authScreenOpen && !firebaseUser && !guestBypassed)) {
+  if (pendingGoogleProfile || (authScreenOpen && !authUser && !guestBypassed)) {
     return (
       <AuthScreen
         lang={prefs.language}
@@ -914,6 +963,7 @@ export default function App() {
         prefs={prefs}
         initialMode={pendingGoogleProfile ? 'complete_google' : authScreenMode}
         pendingProfile={pendingGoogleProfile}
+        initialError={authInitialError}
         onToggleLanguage={handleToggleLanguage}
         onToggleTheme={handleToggleTheme}
         onAuthSuccess={handleAuthSuccess}
@@ -926,26 +976,26 @@ export default function App() {
   }
 
   const headerAccountSlot =
-    firebaseUser && profileRecord ? (
+    authUser && profileRecord ? (
       <button
         type="button"
         onClick={() => handleNavigate('profile')}
-        className="inline-flex h-10 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)]/90 px-2.5 text-xs font-semibold text-[var(--text)] transition-colors hover:border-[var(--rgb-b)] shrink-0"
-        title={profileRecord.displayName}
+        className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)]/90 px-2.5 text-xs font-semibold text-[var(--text)] transition-colors hover:border-[var(--rgb-b)]"
+        title={profileRecord.display_name}
       >
-        {profileRecord.photoUrl ? (
+        {profileRecord.photo_url ? (
           <img
-            src={profileRecord.photoUrl}
-            alt={profileRecord.displayName}
+            src={profileRecord.photo_url}
+            alt={profileRecord.display_name}
             className="h-6 w-6 rounded-full object-cover"
             referrerPolicy="no-referrer"
           />
         ) : (
           <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--accent-amber-soft)] text-[11px] font-bold text-[var(--accent-amber-text)]">
-            {profileRecord.displayName.slice(0, 1)}
+            {profileRecord.display_name.slice(0, 1)}
           </span>
         )}
-        <span className="hidden sm:inline max-w-[96px] truncate">{profileRecord.displayName}</span>
+        <span className="hidden max-w-[96px] truncate sm:inline">{profileRecord.display_name}</span>
       </button>
     ) : (
       <button
@@ -1085,7 +1135,7 @@ export default function App() {
           {route === 'profile' && (
             <ProfileView
               user={user}
-              firebaseUser={firebaseUser}
+              authUser={authUser}
               profileRecord={profileRecord}
               prefs={prefs}
               onUpdatePrefs={updatePrefs}

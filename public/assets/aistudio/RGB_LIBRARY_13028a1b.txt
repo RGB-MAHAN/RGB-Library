@@ -1,0 +1,312 @@
+به‌مدت 1m 26s پردازش کرد
+
+باشه حاجی! 🔥 این‌بار می‌خوایم پروژه‌ی فعلی LIBRARY X رو به هویت جدید RGB Library تبدیل کنیم، نه اینکه یک پروژه‌ی الکی و جدا بسازیم.
+
+من کار رو در سه بخش پیش می‌برم:
+
+* بررسی وضعیت واقعی پروژه، تنظیمات Supabase و ساختار فعلی.
+
+* تغییر نام و هویت پروژه به RGB Library، بدون خراب‌کردن داده‌ها و قابلیت‌های موجود.
+
+* آماده‌کردن اطلاعات اتصال برای Google AI Studio؛ شامل Project ID، تنظیمات API، آدرس‌ها و دستورالعمل اتصال.
+
+یک نکته امنیتی مهم: کلید `service_role` یا `secret key` سوپابیس رو داخل پرامپت AI Studio یا اپ اندروید قرار نمی‌دیم. کلیدهای محرمانه نباید به کلاینت برسند.
+
+### نتیجه بررسی حساب Supabase
+
+پروژه‌ی موردنظر را پیدا کردم؛ یک پروژه‌ی فعال با نام `LIBRARY-X` وجود دارد.
+
+LIBRARY-X
+
+ACTIVE_HEALTHY
+
+| مشخصات           | مقدار                                    |
+| ---------------- | ---------------------------------------- |
+| Project Ref / ID | vnitrrxlugdeamovutlc                     |
+| Region           | eu-west-1                                |
+| Database         | PostgreSQL 17                            |
+| Organization     | usljlcpafgxpbqswrqse                     |
+| API URL          | https://vnitrrxlugdeamovutlc.supabase.co |
+
+این پروژه در حساب Supabase با نام MAHAN_RIP پیدا شد؛ پروژه‌ی RGB HUB یک پروژه‌ی جداگانه است.
+
+نکته مهم: اتصال مدیریتی به پروژه برقرار شد و اطلاعات پروژه و API را خواندم؛ اما درخواست‌های بررسی جداول و Migrationها با Timeout مواجه شدند. بنابراین هنوز ادعا نمی‌کنم که تمام دیتابیس و سورس اپ را ممیزی کرده‌ام.
+
+### اطلاعات آماده اتصال به اپ
+
+### RGB Library — Supabase Configuration
+
+اطلاعات API دریافت شد
+
+Project URL
+
+`https://vnitrrxlugdeamovutlc.supabase.co`
+
+Project Reference / ID
+
+`vnitrrxlugdeamovutlc`
+
+Publishable API Key
+
+این کلید برای قرارگرفتن در اپلیکیشن مناسب است؛ البته دسترسی اطلاعات همچنان باید با RLS کنترل شود.
+
+sb_publishable_V6YPvBmDxIuLMHVyyaBO0g_eOdC64k5
+
+کپی کلید
+
+Database
+
+PostgreSQL 17 — Region: eu-west-1
+
+این کلید از نوع جدید `sb_publishable_` است؛ کلید قدیمی anon را برای پروژه جدید انتخاب نمی‌کنیم. Supabase Docs +1
+
+### اتصال ورود گوگل به همین Supabase
+
+اینجا یک تصمیم معماری مهم داریم:
+
+Firebase Authentication را اضافه نمی‌کنیم. چون پروژه همین حالا Supabase دارد، ورود گوگل را مستقیماً با Supabase Auth انجام می‌دهیم.
+
+جریان ورود به این شکل خواهد بود:
+
+RGB Library Android
+
+Kotlin + Jetpack Compose
+
+Google Credential Manager
+
+دریافت Google ID Token
+
+Supabase Auth
+
+اعتبارسنجی توکن و ایجاد نشست کاربر
+
+RGB Library Account
+
+پروفایل، کتابخانه و اشتراک کاربر
+
+این روش رسمی Supabase برای ورود بومی اندروید است و از Credential Manager استفاده می‌کند. Supabase Docs +1
+
+### اطلاعاتی که هنوز باید از گوگل بگیریم
+
+برای OAuth به دو شناسه نیاز داریم:
+
+| اطلاعات                 | کاربرد                             |
+| ----------------------- | ---------------------------------- |
+| Web OAuth Client ID     | دریافت ID Token در اپ اندروید      |
+| Android OAuth Client ID | شناسایی اپ بر اساس Package و SHA-1 |
+| Web Client Secret       | تنظیم Google Provider در Supabase  |
+
+آدرس Callback پروژه:
+
+```text
+https://vnitrrxlugdeamovutlc.supabase.co/auth/v1/callback
+```
+
+این آدرس را در Google Cloud Console به‌عنوان Authorized Redirect URI ثبت کن و مقدار نهایی را با Callback نمایش‌داده‌شده در تنظیمات Google Provider سوپابیس تطبیق بده.
+
+برای ورود بومی، Web Client ID را به Credential Manager می‌دهیم و Google ID Token را با `signInWith(IDToken)` به Supabase می‌فرستیم. Supabase Docs +1
+
+یک مورد هنوز مشخص نیست: Package ID و SHA-1 نسخه فعلی LIBRARY X را نتوانستم از سورس محلی استخراج کنم. بدون این دو، ساخت OAuth Client اندروید دقیق ممکن نیست.
+
+### تغییر نام پروژه Supabase
+
+نام فعلی در داشبورد `LIBRARY-X` است. نام موردنظر:
+
+### RGB Library
+
+برای تغییر نام نمایشی پروژه، در داشبورد Supabase به تنظیمات عمومی پروژه برو و Project Name را به `RGB Library` تغییر بده.
+
+این تغییر Project Ref و آدرس API را عوض نمی‌کند. Supabase همچنین API مدیریتی `PATCH /v1/projects/{ref}` را برای تغییر نام پروژه ارائه می‌کند. Supabase Docs
+
+من هنوز این تغییر را اعمال نکرده‌ام؛ ابزار مدیریتی متصل فعلی امکان اجرای این عملیات را در اختیارم نگذاشته است.
+
+### پرامپت اصلی برای Google AI Studio
+
+این نسخه مخصوص پروژه واقعی تو نوشته شده، نه ساخت یک اپ آزمایشی از صفر.
+
+# RGB LIBRARY — EXISTING PROJECT TRANSFORMATION
+
+You are working on an existing native Android application called LIBRARY X.
+
+Your task is to transform and rebrand the existing application into **RGB Library**, while preserving its existing functionality and connecting it to its existing Supabase backend.
+
+## 1. Project identity
+
+New application name: RGB Library
+
+Brand: MR. RGB
+
+Platform: Native Android
+
+Language: Kotlin
+
+UI: Jetpack Compose
+
+Backend: Existing Supabase project
+
+Do not create a replacement Firebase backend.
+
+## 2. Existing Supabase project
+
+Use these exact existing project settings:
+
+SUPABASE_URL=https://vnitrrxlugdeamovutlc.supabase.co
+
+SUPABASE_PROJECT_REF=vnitrrxlugdeamovutlc
+
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_V6YPvBmDxIuLMHVyyaBO0g_eOdC64k5
+
+Database: PostgreSQL 17
+
+Region: eu-west-1
+
+Use the modern Supabase publishable key.
+
+Never request, generate, expose, or embed the Supabase service_role or secret key in Android code.
+
+## 3. Authentication
+
+Implement native Google Sign-In using:
+
+- Google Credential Manager
+- Google ID Token
+- Supabase Auth
+- Supabase signInWith(IDToken)
+- Secure session persistence
+- Session restoration
+- Sign out
+- Proper error and cancellation handling
+
+Do not use Firebase Authentication.
+
+Do not create a second user identity system.
+
+Use placeholders for credentials that have not yet been generated:
+
+WEB_GOOGLE_CLIENT_ID
+ANDROID_GOOGLE_CLIENT_ID
+ANDROID_PACKAGE_ID
+ANDROID_SHA1
+
+Do not invent these values.
+
+The Web OAuth Client ID must be used as the server client ID when requesting the Google ID Token.
+
+The Google Client Secret must only be configured in Supabase's Google Auth provider settings. Never place it in the Android app or source code.
+
+Preserve nonce validation.
+
+## 4. Branding transformation
+
+Replace the old LIBRARY X branding with RGB Library throughout the application:
+
+- App display name
+- Splash screen
+- Login and onboarding
+- Navigation
+- Profile
+- Settings
+- About screen
+- Notifications
+- App metadata
+- Icons and visual identity
+
+Use a premium, modern, technology-inspired visual language.
+
+Brand direction:
+- RGB-inspired visual details
+- Modern dark interface
+- Elegant typography
+- Rich gradients and subtle lighting
+- Smooth transitions and animations
+- Excellent Persian RTL support
+- High-quality Android-native interaction patterns
+
+Do not turn every screen into a visually noisy RGB effect.
+
+## 5. Existing project preservation
+
+Before modifying anything:
+
+- Inspect the complete existing source code.
+- Inspect the Gradle configuration.
+- Inspect the Android package ID.
+- Inspect existing Supabase integration.
+- Inspect authentication and database models.
+- Identify all existing features and dependencies.
+- Preserve existing working functionality.
+
+Do not delete or recreate the existing database.
+
+Do not reset Supabase.
+
+Do not rename database tables without a migration plan.
+
+Do not silently change the Android application ID.
+
+Do not remove existing user data.
+
+## 6. Supabase architecture
+
+Supabase remains the primary backend.
+
+Use Supabase for:
+- Authentication
+- User profiles
+- Books and metadata
+- Library collections
+- Reading progress
+- Favorites
+- Notes and bookmarks
+- Podcast metadata
+- Premium subscription metadata
+
+Keep the architecture modular.
+
+Use Row Level Security for private user data.
+
+Never trust client-provided user IDs for authorization.
+
+## 7. Build and testing
+
+Generate a complete Android project.
+
+Build the app.
+
+Resolve Gradle and Kotlin errors.
+
+Test on a real Android device.
+
+Test Google Sign-In using actual OAuth credentials, not mocked responses.
+
+Test session persistence and sign out.
+
+Verify that the application still communicates with the original Supabase project.
+
+## 8. Final report
+
+Provide:
+
+1. Complete list of modified files.
+2. New application name and package ID.
+3. Supabase integration status.
+4. Google OAuth values still required.
+5. Build status.
+6. Real-device authentication test results.
+7. Any remaining manual configuration steps.
+
+Do not claim that a feature works unless it has actually been tested.
+
+The final result must be a fully functional application named RGB Library, not merely a visual mockup.
+
+### برای اینکه واقعاً تغییرش بدیم، دو چیز لازم دارم
+
+سورس قبلی LIBRARY X طبق اطلاعات پروژه در این مسیر Termux قرار دارد:
+
+`/data/data/com.termux/files/home/LIBRARY-X`
+
+ولی در اتصال فعلی من به Supabase، ابزار دسترسی به فایل‌های Termux در دسترس نیست و بررسی دیتابیس هم Timeout شد. پس هنوز سورس و تمام جدول‌ها را تأیید نکرده‌ام.
+
+سورس را چطور به Google AI Studio می‌خواهی وارد کنی؟ از GitHub یا فایل ZIP؟
+
+با دسترسی به سورس، می‌توانیم Package ID، SHA-1، ساختار واقعی برنامه و تمام قابلیت‌هایی که باید در RGB Library حفظ شوند را دقیق مشخص کنیم.
